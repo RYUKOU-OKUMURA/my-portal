@@ -2842,19 +2842,41 @@
       
       let dueDate = null;
       if (dateValue) {
-        if (timeValue) {
-          // ローカルタイムゾーンで日時を作成
-          const localDateTime = new Date(dateValue + 'T' + timeValue);
-          // UTC形式のISO文字列に変換（Google Tasks APIはUTC形式を期待）
+        const dateParts = dateValue.split('-');
+        if (dateParts.length === 3) {
+          const year = parseInt(dateParts[0], 10);
+          const month = parseInt(dateParts[1], 10);
+          const day = parseInt(dateParts[2], 10);
+
+          if (!Number.isNaN(year) && !Number.isNaN(month) && !Number.isNaN(day)) {
+        const timeIsProvided = timeValue && timeValue.trim().length > 0;
+        let hours = NaN;
+        let minutes = NaN;
+
+        if (dueTimeInput && typeof dueTimeInput.valueAsNumber === 'number' && !Number.isNaN(dueTimeInput.valueAsNumber)) {
+          const timeMs = dueTimeInput.valueAsNumber;
+          hours = Math.floor(timeMs / 3600000);
+          minutes = Math.floor((timeMs % 3600000) / 60000);
+        } else if (timeIsProvided) {
+          const timeParts = timeValue.split(':');
+          if (timeParts.length >= 2) {
+            hours = parseInt(timeParts[0], 10);
+            minutes = parseInt(timeParts[1], 10);
+          }
+        }
+
+        if (timeIsProvided && !Number.isNaN(hours) && !Number.isNaN(minutes)) {
+          const localDateTime = new Date(year, month - 1, day, hours, minutes);
           dueDate = localDateTime.toISOString();
           console.log('Date input:', dateValue, 'Time input:', timeValue);
           console.log('Local DateTime:', localDateTime);
           console.log('UTC ISO String:', dueDate);
         } else {
-          // 日付のみの場合は、その日の00:00:00をUTC形式で送信
-          const dateOnly = new Date(dateValue + 'T00:00:00');
+          const dateOnly = new Date(year, month - 1, day);
           dueDate = dateOnly.toISOString();
         }
+      }
+    }
       }
       
       if (!title) {
