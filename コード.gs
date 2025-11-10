@@ -322,7 +322,11 @@ function addTodoTask(title, listId, dueDate, notes) {
     };
     
     if (dueDate) {
-      task.due = new Date(dueDate).toISOString();
+      // クライアント側からUTC形式のISO文字列を受け取るので、そのまま使用
+      // Google Tasks APIはRFC 3339形式（ISO 8601のサブセット）を期待
+      Logger.log('Due date received: ' + dueDate);
+      task.due = dueDate;
+      Logger.log('Due date set to task: ' + task.due);
     }
     
     if (notes) {
@@ -373,7 +377,11 @@ function updateTodoTask(taskId, listId, title, dueDate, notes) {
     task.title = title;
     
     if (dueDate) {
-      task.due = new Date(dueDate).toISOString();
+      // クライアント側からUTC形式のISO文字列を受け取るので、そのまま使用
+      // Google Tasks APIはRFC 3339形式（ISO 8601のサブセット）を期待
+      Logger.log('Due date received: ' + dueDate);
+      task.due = dueDate;
+      Logger.log('Due date set to task: ' + task.due);
     } else {
       task.due = null;
     }

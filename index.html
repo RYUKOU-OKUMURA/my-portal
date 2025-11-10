@@ -2091,7 +2091,10 @@
         </div>
         <div class="form-group">
           <label for="todoDueDateInput">期限</label>
-          <input type="date" id="todoDueDateInput" class="form-input" />
+          <div style="display: flex; gap: 10px; align-items: center;">
+            <input type="date" id="todoDueDateInput" class="form-input" style="flex: 1;" />
+            <input type="time" id="todoDueTimeInput" class="form-input" style="flex: 1; max-width: 150px;" />
+          </div>
         </div>
         <div class="form-group">
           <label for="todoNotesInput">メモ</label>
@@ -2781,6 +2784,9 @@
       const dueDateInput = document.getElementById('todoDueDateInput');
       if (dueDateInput) dueDateInput.value = '';
       
+      const dueTimeInput = document.getElementById('todoDueTimeInput');
+      if (dueTimeInput) dueTimeInput.value = '';
+      
       const notesInput = document.getElementById('todoNotesInput');
       if (notesInput) notesInput.value = '';
       
@@ -2806,11 +2812,17 @@
         const dateStr = date.getFullYear() + '-' + 
                        String(date.getMonth() + 1).padStart(2, '0') + '-' + 
                        String(date.getDate()).padStart(2, '0');
+        const timeStr = String(date.getHours()).padStart(2, '0') + ':' + 
+                       String(date.getMinutes()).padStart(2, '0');
         const dueDateInput = document.getElementById('todoDueDateInput');
         if (dueDateInput) dueDateInput.value = dateStr;
+        const dueTimeInput = document.getElementById('todoDueTimeInput');
+        if (dueTimeInput) dueTimeInput.value = timeStr;
       } else {
         const dueDateInput = document.getElementById('todoDueDateInput');
         if (dueDateInput) dueDateInput.value = '';
+        const dueTimeInput = document.getElementById('todoDueTimeInput');
+        if (dueTimeInput) dueTimeInput.value = '';
       }
       
       const modal = document.getElementById('todoModal');
@@ -2820,11 +2832,30 @@
     function saveTodo() {
       const titleInput = document.getElementById('todoTitleInput');
       const dueDateInput = document.getElementById('todoDueDateInput');
+      const dueTimeInput = document.getElementById('todoDueTimeInput');
       const notesInput = document.getElementById('todoNotesInput');
       
       const title = titleInput ? titleInput.value.trim() : '';
-      const dueDate = dueDateInput ? dueDateInput.value || null : null;
+      const dateValue = dueDateInput ? dueDateInput.value : '';
+      const timeValue = dueTimeInput ? dueTimeInput.value : '';
       const notes = notesInput ? notesInput.value.trim() || null : null;
+      
+      let dueDate = null;
+      if (dateValue) {
+        if (timeValue) {
+          // ローカルタイムゾーンで日時を作成
+          const localDateTime = new Date(dateValue + 'T' + timeValue);
+          // UTC形式のISO文字列に変換（Google Tasks APIはUTC形式を期待）
+          dueDate = localDateTime.toISOString();
+          console.log('Date input:', dateValue, 'Time input:', timeValue);
+          console.log('Local DateTime:', localDateTime);
+          console.log('UTC ISO String:', dueDate);
+        } else {
+          // 日付のみの場合は、その日の00:00:00をUTC形式で送信
+          const dateOnly = new Date(dateValue + 'T00:00:00');
+          dueDate = dateOnly.toISOString();
+        }
+      }
       
       if (!title) {
         alert('タスク名を入力してください');
@@ -3948,11 +3979,17 @@
         const dateStr = date.getFullYear() + '-' + 
                        String(date.getMonth() + 1).padStart(2, '0') + '-' + 
                        String(date.getDate()).padStart(2, '0');
+        const timeStr = String(date.getHours()).padStart(2, '0') + ':' + 
+                       String(date.getMinutes()).padStart(2, '0');
         const dueDateInput = document.getElementById('todoDueDateInput');
         if (dueDateInput) dueDateInput.value = dateStr;
+        const dueTimeInput = document.getElementById('todoDueTimeInput');
+        if (dueTimeInput) dueTimeInput.value = timeStr;
       } else {
         const dueDateInput = document.getElementById('todoDueDateInput');
         if (dueDateInput) dueDateInput.value = '';
+        const dueTimeInput = document.getElementById('todoDueTimeInput');
+        if (dueTimeInput) dueTimeInput.value = '';
       }
       
       const modal = document.getElementById('todoModal');
@@ -4291,7 +4328,14 @@
       const year = date.getFullYear();
       const month = date.getMonth() + 1;
       const day = date.getDate();
-      return year + '/' + month + '/' + day;
+      const hours = date.getHours();
+      const minutes = date.getMinutes();
+      
+      let dateStr = year + '/' + month + '/' + day;
+      if (hours !== 0 || minutes !== 0) {
+        dateStr += ' ' + String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0');
+      }
+      return dateStr;
     }
 
     function formatDateTimeLocal(date) {
