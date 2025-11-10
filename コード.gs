@@ -1,5 +1,5 @@
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index')
+  return HtmlService.createHtmlOutputFromFile('Index')
     .setTitle('NexusHub - 統合ワークスペースポータル')
     .setFaviconUrl('https://img.icons8.com/fluency/96/hub.png');
 }
@@ -1218,25 +1218,6 @@ function moveLinkToFolder(linkId, targetFolderId) {
     Logger.log('Error moving link to folder: ' + error.toString());
     return {
       success: false,
-      error: error.toString()
-    };
-  }
-}
-
-function getKeepNotes() {
-  try {
-    // Google Keepには公式APIがないため、メモを取得できません
-    // 代替案として、Google Keepへのリンクを提供します
-    return {
-      success: false,
-      notes: [],
-      message: 'Google Keepには公式APIが提供されていないため、メモを取得できません。Google Keepのウェブサイトでメモを確認してください。'
-    };
-  } catch (error) {
-    Logger.log('Error fetching Keep notes: ' + error.toString());
-    return {
-      success: false,
-      notes: [],
       error: error.toString()
     };
   }
