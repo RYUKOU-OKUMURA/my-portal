@@ -1,5 +1,5 @@
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
+  return HtmlService.createHtmlOutputFromFile('index')
     .setTitle('NexusHub - 統合ワークスペースポータル')
     .setFaviconUrl('https://img.icons8.com/fluency/96/hub.png');
 }
