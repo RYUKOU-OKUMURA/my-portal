@@ -25,61 +25,104 @@ function getUserInfo() {
 
 function getGmailData() {
   try {
-    const unreadThreads = GmailApp.search('is:unread in:inbox', 0, 100);
+    const unreadThreads = GmailApp.search('is:unread in:inbox', 0, 50);
     const unreadCount = unreadThreads.length;
     let latestEmails = [];
-    
+    let failedThreadsCount = 0;
+
     if (unreadCount > 0) {
-      const threadsToShow = unreadThreads.slice(0, 100);
-      
+      const threadsToShow = unreadThreads.slice(0, 50);
+
       for (let i = 0; i < threadsToShow.length; i++) {
-        const thread = threadsToShow[i];
-        const messages = thread.getMessages();
-        const latestMessage = messages[messages.length - 1];
-        
-        let fromName = latestMessage.getFrom();
-        const nameMatch = fromName.match(/^"?([^"<]+)"?\s*</);
-        if (nameMatch) {
-          fromName = nameMatch[1].trim();
-        } else {
-          const emailMatch = fromName.match(/<([^>]+)>/);
-          if (emailMatch) {
-            fromName = emailMatch[1];
-          }
-        }
-        
-        let snippet = '';
         try {
-          const body = latestMessage.getPlainBody();
-          snippet = body.substring(0, 100).replace(/\n/g, ' ').trim();
-          if (body.length > 100) {
-            snippet += '...';
+          const thread = threadsToShow[i];
+          const messages = thread.getMessages();
+
+          if (!messages || messages.length === 0) {
+            Logger.log('Warning: Thread has no messages, skipping. Thread ID: ' + thread.getId());
+            failedThreadsCount++;
+            continue;
           }
-        } catch (e) {
-          snippet = '本文を取得できませんでした';
+
+          const latestMessage = messages[messages.length - 1];
+
+          let fromName = '';
+          try {
+            fromName = latestMessage.getFrom();
+            const nameMatch = fromName.match(/^"?([^"<]+)"?\s*</);
+            if (nameMatch) {
+              fromName = nameMatch[1].trim();
+            } else {
+              const emailMatch = fromName.match(/<([^>]+)>/);
+              if (emailMatch) {
+                fromName = emailMatch[1];
+              }
+            }
+          } catch (e) {
+            Logger.log('Error getting sender for thread: ' + thread.getId() + ', Error: ' + e.toString());
+            fromName = '送信者不明';
+          }
+
+          let snippet = '';
+          try {
+            const body = latestMessage.getPlainBody();
+            snippet = body.substring(0, 100).replace(/\n/g, ' ').trim();
+            if (body.length > 100) {
+              snippet += '...';
+            }
+          } catch (e) {
+            Logger.log('Error getting body for thread: ' + thread.getId() + ', Error: ' + e.toString());
+            snippet = '本文を取得できませんでした';
+          }
+
+          let subject = '';
+          try {
+            subject = thread.getFirstMessageSubject() || '(件名なし)';
+          } catch (e) {
+            Logger.log('Error getting subject for thread: ' + thread.getId() + ', Error: ' + e.toString());
+            subject = '(件名なし)';
+          }
+
+          let date = 0;
+          try {
+            date = latestMessage.getDate().getTime();
+          } catch (e) {
+            Logger.log('Error getting date for thread: ' + thread.getId() + ', Error: ' + e.toString());
+            date = new Date().getTime();
+          }
+
+          latestEmails.push({
+            subject: subject,
+            from: fromName,
+            date: date,
+            snippet: snippet,
+            isUnread: true,
+            messageCount: messages.length,
+            threadId: thread.getId()
+          });
+        } catch (threadError) {
+          failedThreadsCount++;
+          Logger.log('Error processing thread at index ' + i + ': ' + threadError.toString());
+          // Continue to next thread instead of failing completely
         }
-        
-        latestEmails.push({
-          subject: thread.getFirstMessageSubject() || '(件名なし)',
-          from: fromName,
-          date: latestMessage.getDate().getTime(),
-          snippet: snippet,
-          isUnread: true,
-          messageCount: messages.length,
-          threadId: thread.getId()
-        });
       }
     }
-    
+
+    if (failedThreadsCount > 0) {
+      Logger.log('Warning: Failed to process ' + failedThreadsCount + ' out of ' + unreadCount + ' threads');
+    }
+
     return {
       success: true,
       unreadCount: unreadCount,
       latestEmails: latestEmails,
-      showingUnreadOnly: unreadCount > 0
+      showingUnreadOnly: unreadCount > 0,
+      failedThreadsCount: failedThreadsCount
     };
-    
+
   } catch (error) {
     Logger.log('Error fetching Gmail data: ' + error.toString());
+    Logger.log('Error stack: ' + error.stack);
     return {
       success: false,
       unreadCount: 0,
@@ -92,15 +135,30 @@ function getGmailData() {
 
 function markThreadAsRead(threadId) {
   try {
+    if (!threadId) {
+      return {
+        success: false,
+        error: 'スレッドIDが指定されていません'
+      };
+    }
+
     const thread = GmailApp.getThreadById(threadId);
+    if (!thread) {
+      return {
+        success: false,
+        error: 'スレッドが見つかりません'
+      };
+    }
+
     thread.markRead();
-    
+
     return {
       success: true,
       message: 'メールを既読にしました'
     };
   } catch (error) {
     Logger.log('Error marking thread as read: ' + error.toString());
+    Logger.log('Error stack: ' + error.stack);
     return {
       success: false,
       error: error.toString()
@@ -110,74 +168,191 @@ function markThreadAsRead(threadId) {
 
 function getEmailThread(threadId) {
   try {
-    const thread = GmailApp.getThreadById(threadId);
-    const messages = thread.getMessages();
-    
-    const emailMessages = messages.map(function(message) {
-      const attachments = message.getAttachments().map(function(attachment) {
-        return {
-          name: attachment.getName(),
-          size: attachment.getSize(),
-          contentType: attachment.getContentType()
-        };
-      });
-      
-      let fromDisplay = message.getFrom();
-      const fromMatch = fromDisplay.match(/^"?([^"<]+)"?\s*<([^>]+)>$/);
-      if (fromMatch) {
-        fromDisplay = fromMatch[1].trim();
-      } else if (fromDisplay.indexOf('<') === -1) {
-        fromDisplay = fromDisplay.trim();
-      } else {
-        const emailOnlyMatch = fromDisplay.match(/<([^>]+)>/);
-        if (emailOnlyMatch) {
-          fromDisplay = emailOnlyMatch[1];
-        }
-      }
-      
-      let toDisplay = message.getTo();
-      const toMatch = toDisplay.match(/^"?([^"<]+)"?\s*<([^>]+)>$/);
-      if (toMatch) {
-        toDisplay = toMatch[1].trim();
-      } else if (toDisplay.indexOf('<') === -1) {
-        toDisplay = toDisplay.trim();
-      } else {
-        const toEmailOnlyMatch = toDisplay.match(/<([^>]+)>/);
-        if (toEmailOnlyMatch) {
-          toDisplay = toEmailOnlyMatch[1];
-        }
-      }
-      
-      let replyTo = message.getFrom();
-      const replyToMatch = replyTo.match(/<([^>]+)>/);
-      if (replyToMatch) {
-        replyTo = replyToMatch[1];
-      }
-      
+    if (!threadId) {
       return {
-        from: fromDisplay,
-        to: toDisplay,
-        replyTo: replyTo,
-        subject: message.getSubject(),
-        date: message.getDate().getTime(),
-        body: message.getPlainBody(),
-        isUnread: message.isUnread(),
-        messageId: message.getId(),
-        attachments: attachments
+        success: false,
+        error: 'スレッドIDが指定されていません'
       };
-    });
-    
+    }
+
+    const thread = GmailApp.getThreadById(threadId);
+    if (!thread) {
+      return {
+        success: false,
+        error: 'スレッドが見つかりません'
+      };
+    }
+
+    const messages = thread.getMessages();
+    if (!messages || messages.length === 0) {
+      return {
+        success: false,
+        error: 'メッセージが見つかりません'
+      };
+    }
+
+    const emailMessages = [];
+    let failedMessagesCount = 0;
+
+    for (let i = 0; i < messages.length; i++) {
+      try {
+        const message = messages[i];
+
+        let attachments = [];
+        try {
+          attachments = message.getAttachments().map(function(attachment) {
+            try {
+              return {
+                name: attachment.getName(),
+                size: attachment.getSize(),
+                contentType: attachment.getContentType()
+              };
+            } catch (e) {
+              Logger.log('Error processing attachment: ' + e.toString());
+              return {
+                name: '添付ファイル',
+                size: 0,
+                contentType: 'unknown'
+              };
+            }
+          });
+        } catch (e) {
+          Logger.log('Error getting attachments for message: ' + e.toString());
+          attachments = [];
+        }
+
+        let fromDisplay = '';
+        try {
+          fromDisplay = message.getFrom();
+          const fromMatch = fromDisplay.match(/^"?([^"<]+)"?\s*<([^>]+)>$/);
+          if (fromMatch) {
+            fromDisplay = fromMatch[1].trim();
+          } else if (fromDisplay.indexOf('<') === -1) {
+            fromDisplay = fromDisplay.trim();
+          } else {
+            const emailOnlyMatch = fromDisplay.match(/<([^>]+)>/);
+            if (emailOnlyMatch) {
+              fromDisplay = emailOnlyMatch[1];
+            }
+          }
+        } catch (e) {
+          Logger.log('Error getting sender: ' + e.toString());
+          fromDisplay = '送信者不明';
+        }
+
+        let toDisplay = '';
+        try {
+          toDisplay = message.getTo();
+          const toMatch = toDisplay.match(/^"?([^"<]+)"?\s*<([^>]+)>$/);
+          if (toMatch) {
+            toDisplay = toMatch[1].trim();
+          } else if (toDisplay.indexOf('<') === -1) {
+            toDisplay = toDisplay.trim();
+          } else {
+            const toEmailOnlyMatch = toDisplay.match(/<([^>]+)>/);
+            if (toEmailOnlyMatch) {
+              toDisplay = toEmailOnlyMatch[1];
+            }
+          }
+        } catch (e) {
+          Logger.log('Error getting recipient: ' + e.toString());
+          toDisplay = '受信者不明';
+        }
+
+        let replyTo = '';
+        try {
+          replyTo = message.getFrom();
+          const replyToMatch = replyTo.match(/<([^>]+)>/);
+          if (replyToMatch) {
+            replyTo = replyToMatch[1];
+          }
+        } catch (e) {
+          Logger.log('Error getting reply-to: ' + e.toString());
+          replyTo = fromDisplay;
+        }
+
+        let subject = '';
+        try {
+          subject = message.getSubject();
+        } catch (e) {
+          Logger.log('Error getting subject: ' + e.toString());
+          subject = '(件名なし)';
+        }
+
+        let date = 0;
+        try {
+          date = message.getDate().getTime();
+        } catch (e) {
+          Logger.log('Error getting date: ' + e.toString());
+          date = new Date().getTime();
+        }
+
+        let body = '';
+        try {
+          body = message.getPlainBody();
+        } catch (e) {
+          Logger.log('Error getting body: ' + e.toString());
+          body = '本文を取得できませんでした';
+        }
+
+        let isUnread = false;
+        try {
+          isUnread = message.isUnread();
+        } catch (e) {
+          Logger.log('Error getting unread status: ' + e.toString());
+          isUnread = false;
+        }
+
+        let messageId = '';
+        try {
+          messageId = message.getId();
+        } catch (e) {
+          Logger.log('Error getting message ID: ' + e.toString());
+          messageId = 'unknown_' + i;
+        }
+
+        emailMessages.push({
+          from: fromDisplay,
+          to: toDisplay,
+          replyTo: replyTo,
+          subject: subject,
+          date: date,
+          body: body,
+          isUnread: isUnread,
+          messageId: messageId,
+          attachments: attachments
+        });
+      } catch (messageError) {
+        failedMessagesCount++;
+        Logger.log('Error processing message at index ' + i + ' in thread ' + threadId + ': ' + messageError.toString());
+      }
+    }
+
+    if (failedMessagesCount > 0) {
+      Logger.log('Warning: Failed to process ' + failedMessagesCount + ' out of ' + messages.length + ' messages in thread ' + threadId);
+    }
+
     emailMessages.reverse();
-    
+
+    let threadSubject = '';
+    try {
+      threadSubject = thread.getFirstMessageSubject();
+    } catch (e) {
+      Logger.log('Error getting thread subject: ' + e.toString());
+      threadSubject = emailMessages.length > 0 ? emailMessages[0].subject : '(件名なし)';
+    }
+
     return {
       success: true,
-      subject: thread.getFirstMessageSubject(),
+      subject: threadSubject,
       messages: emailMessages,
-      threadId: threadId
+      threadId: threadId,
+      failedMessagesCount: failedMessagesCount
     };
-    
+
   } catch (error) {
     Logger.log('Error fetching email thread: ' + error.toString());
+    Logger.log('Error stack: ' + error.stack);
     return {
       success: false,
       error: error.toString()
@@ -187,39 +362,98 @@ function getEmailThread(threadId) {
 
 function downloadAttachment(threadId, messageIndex, attachmentIndex) {
   try {
+    if (!threadId) {
+      return {
+        success: false,
+        error: 'スレッドIDが指定されていません'
+      };
+    }
+
     const thread = GmailApp.getThreadById(threadId);
+    if (!thread) {
+      return {
+        success: false,
+        error: 'スレッドが見つかりません'
+      };
+    }
+
     const messages = thread.getMessages();
-    
-    if (messageIndex >= messages.length) {
+    if (!messages || messages.length === 0) {
       return {
         success: false,
         error: 'メッセージが見つかりません'
       };
     }
-    
+
+    if (messageIndex < 0 || messageIndex >= messages.length) {
+      Logger.log('Invalid message index: ' + messageIndex + ', total messages: ' + messages.length);
+      return {
+        success: false,
+        error: 'メッセージが見つかりません'
+      };
+    }
+
     const message = messages[messageIndex];
     const attachments = message.getAttachments();
-    
-    if (attachmentIndex >= attachments.length) {
+
+    if (!attachments || attachmentIndex < 0 || attachmentIndex >= attachments.length) {
+      Logger.log('Invalid attachment index: ' + attachmentIndex + ', total attachments: ' + (attachments ? attachments.length : 0));
       return {
         success: false,
         error: '添付ファイルが見つかりません'
       };
     }
-    
+
     const attachment = attachments[attachmentIndex];
-    const blob = attachment.copyBlob();
-    const data = Utilities.base64Encode(blob.getBytes());
-    
+
+    let blob;
+    try {
+      blob = attachment.copyBlob();
+    } catch (e) {
+      Logger.log('Error copying attachment blob: ' + e.toString());
+      return {
+        success: false,
+        error: '添付ファイルのコピーに失敗しました'
+      };
+    }
+
+    let data;
+    try {
+      data = Utilities.base64Encode(blob.getBytes());
+    } catch (e) {
+      Logger.log('Error encoding attachment: ' + e.toString());
+      return {
+        success: false,
+        error: '添付ファイルのエンコードに失敗しました'
+      };
+    }
+
+    let name = '';
+    try {
+      name = attachment.getName();
+    } catch (e) {
+      Logger.log('Error getting attachment name: ' + e.toString());
+      name = 'attachment';
+    }
+
+    let contentType = '';
+    try {
+      contentType = attachment.getContentType();
+    } catch (e) {
+      Logger.log('Error getting attachment content type: ' + e.toString());
+      contentType = 'application/octet-stream';
+    }
+
     return {
       success: true,
       data: data,
-      name: attachment.getName(),
-      contentType: attachment.getContentType()
+      name: name,
+      contentType: contentType
     };
-    
+
   } catch (error) {
     Logger.log('Error downloading attachment: ' + error.toString());
+    Logger.log('Error stack: ' + error.stack);
     return {
       success: false,
       error: error.toString()
