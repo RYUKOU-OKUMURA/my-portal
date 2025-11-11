@@ -2434,11 +2434,24 @@
       google.script.run
         .withSuccessHandler(function(gmailData) {
           if (!gmailData.success) {
+            console.error('Gmail data fetch failed:', gmailData.error);
             const emailList = document.getElementById('emailList');
             if (emailList) {
-              emailList.innerHTML = '<p style="text-align: center; color: #E74C3C; padding: 20px;">メールの取得に失敗しました</p>';
+              let errorMessage = '<div style="text-align: center; color: #E74C3C; padding: 20px;">';
+              errorMessage += '<p><strong>メールの取得に失敗しました</strong></p>';
+              if (gmailData.error) {
+                errorMessage += '<p style="font-size: 12px; margin-top: 10px;">エラー詳細: ' + gmailData.error + '</p>';
+              }
+              errorMessage += '<button onclick="loadGmailData()" style="margin-top: 15px; padding: 8px 16px; background-color: #667eea; color: white; border: none; border-radius: 4px; cursor: pointer;">再試行</button>';
+              errorMessage += '</div>';
+              emailList.innerHTML = errorMessage;
             }
             return;
+          }
+
+          // ログに失敗したスレッドの数を記録
+          if (gmailData.failedThreadsCount > 0) {
+            console.warn('Warning: ' + gmailData.failedThreadsCount + ' threads failed to load');
           }
           
           const countElement = document.getElementById('summaryUnreadCount');
@@ -2492,9 +2505,17 @@
           }
         })
         .withFailureHandler(function(error) {
+          console.error('Gmail data fetch error:', error);
           const emailList = document.getElementById('emailList');
           if (emailList) {
-            emailList.innerHTML = '<p style="text-align: center; color: #E74C3C; padding: 20px;">メールの取得に失敗しました</p>';
+            let errorMessage = '<div style="text-align: center; color: #E74C3C; padding: 20px;">';
+            errorMessage += '<p><strong>メールの取得に失敗しました</strong></p>';
+            if (error && error.message) {
+              errorMessage += '<p style="font-size: 12px; margin-top: 10px;">エラー詳細: ' + error.message + '</p>';
+            }
+            errorMessage += '<button onclick="loadGmailData()" style="margin-top: 15px; padding: 8px 16px; background-color: #667eea; color: white; border: none; border-radius: 4px; cursor: pointer;">再試行</button>';
+            errorMessage += '</div>';
+            emailList.innerHTML = errorMessage;
           }
         })
         .getGmailData();
@@ -2541,10 +2562,22 @@
       google.script.run
         .withSuccessHandler(function(data) {
           if (!data.success) {
+            console.error('Email thread fetch failed:', data.error);
             if (modalBody) {
-              modalBody.innerHTML = '<p class="no-events">メールの取得に失敗しました</p>';
+              let errorMessage = '<div class="no-events" style="color: #E74C3C; padding: 20px;">';
+              errorMessage += '<p><strong>メールの取得に失敗しました</strong></p>';
+              if (data.error) {
+                errorMessage += '<p style="font-size: 12px; margin-top: 10px;">エラー詳細: ' + data.error + '</p>';
+              }
+              errorMessage += '</div>';
+              modalBody.innerHTML = errorMessage;
             }
             return;
+          }
+
+          // ログに失敗したメッセージの数を記録
+          if (data.failedMessagesCount > 0) {
+            console.warn('Warning: ' + data.failedMessagesCount + ' messages failed to load in thread');
           }
           
           const messageCount = data.messages.length;
@@ -2645,8 +2678,15 @@
           }
         })
         .withFailureHandler(function(error) {
+          console.error('Email thread fetch error:', error);
           if (modalBody) {
-            modalBody.innerHTML = '<p class="no-events">メールの取得に失敗しました</p>';
+            let errorMessage = '<div class="no-events" style="color: #E74C3C; padding: 20px;">';
+            errorMessage += '<p><strong>メールの取得に失敗しました</strong></p>';
+            if (error && error.message) {
+              errorMessage += '<p style="font-size: 12px; margin-top: 10px;">エラー詳細: ' + error.message + '</p>';
+            }
+            errorMessage += '</div>';
+            modalBody.innerHTML = errorMessage;
           }
         })
         .getEmailThread(threadId);
