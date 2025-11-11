@@ -2091,10 +2091,7 @@
         </div>
         <div class="form-group">
           <label for="todoDueDateInput">期限</label>
-          <div style="display: flex; gap: 10px; align-items: center;">
-            <input type="date" id="todoDueDateInput" class="form-input" style="flex: 1;" />
-            <input type="time" id="todoDueTimeInput" class="form-input" style="flex: 1; max-width: 150px;" />
-          </div>
+          <input type="datetime-local" id="todoDueDateInput" class="form-input" />
         </div>
         <div class="form-group">
           <label for="todoNotesInput">メモ</label>
@@ -2777,19 +2774,16 @@
       editingTodoListId = null;
       const titleElement = document.getElementById('todoModalTitle');
       if (titleElement) titleElement.textContent = '新規タスク';
-      
+
       const titleInput = document.getElementById('todoTitleInput');
       if (titleInput) titleInput.value = '';
-      
+
       const dueDateInput = document.getElementById('todoDueDateInput');
       if (dueDateInput) dueDateInput.value = '';
-      
-      const dueTimeInput = document.getElementById('todoDueTimeInput');
-      if (dueTimeInput) dueTimeInput.value = '';
-      
+
       const notesInput = document.getElementById('todoNotesInput');
       if (notesInput) notesInput.value = '';
-      
+
       const modal = document.getElementById('todoModal');
       if (modal) modal.style.display = 'block';
     }
@@ -2797,34 +2791,30 @@
     function editTodo(taskId, listId, title, dueDate, notes) {
       editingTodoId = taskId;
       editingTodoListId = listId;
-      
+
       const titleElement = document.getElementById('todoModalTitle');
       if (titleElement) titleElement.textContent = 'タスク編集';
-      
+
       const titleInput = document.getElementById('todoTitleInput');
       if (titleInput) titleInput.value = title;
-      
+
       const notesInput = document.getElementById('todoNotesInput');
       if (notesInput) notesInput.value = notes || '';
-      
+
+      const dueDateInput = document.getElementById('todoDueDateInput');
       if (dueDate) {
         const date = new Date(dueDate);
-        const dateStr = date.getFullYear() + '-' + 
-                       String(date.getMonth() + 1).padStart(2, '0') + '-' + 
-                       String(date.getDate()).padStart(2, '0');
-        const timeStr = String(date.getHours()).padStart(2, '0') + ':' + 
-                       String(date.getMinutes()).padStart(2, '0');
-        const dueDateInput = document.getElementById('todoDueDateInput');
-        if (dueDateInput) dueDateInput.value = dateStr;
-        const dueTimeInput = document.getElementById('todoDueTimeInput');
-        if (dueTimeInput) dueTimeInput.value = timeStr;
+        // Format for datetime-local input: YYYY-MM-DDTHH:MM
+        const dateTimeStr = date.getFullYear() + '-' +
+                           String(date.getMonth() + 1).padStart(2, '0') + '-' +
+                           String(date.getDate()).padStart(2, '0') + 'T' +
+                           String(date.getHours()).padStart(2, '0') + ':' +
+                           String(date.getMinutes()).padStart(2, '0');
+        if (dueDateInput) dueDateInput.value = dateTimeStr;
       } else {
-        const dueDateInput = document.getElementById('todoDueDateInput');
         if (dueDateInput) dueDateInput.value = '';
-        const dueTimeInput = document.getElementById('todoDueTimeInput');
-        if (dueTimeInput) dueTimeInput.value = '';
       }
-      
+
       const modal = document.getElementById('todoModal');
       if (modal) modal.style.display = 'block';
     }
@@ -2832,51 +2822,22 @@
     function saveTodo() {
       const titleInput = document.getElementById('todoTitleInput');
       const dueDateInput = document.getElementById('todoDueDateInput');
-      const dueTimeInput = document.getElementById('todoDueTimeInput');
       const notesInput = document.getElementById('todoNotesInput');
-      
+
       const title = titleInput ? titleInput.value.trim() : '';
-      const dateValue = dueDateInput ? dueDateInput.value : '';
-      const timeValue = dueTimeInput ? dueTimeInput.value : '';
+      const dateTimeValue = dueDateInput ? dueDateInput.value : '';
       const notes = notesInput ? notesInput.value.trim() || null : null;
-      
+
       let dueDate = null;
-      if (dateValue) {
-        const dateParts = dateValue.split('-');
-        if (dateParts.length === 3) {
-          const year = parseInt(dateParts[0], 10);
-          const month = parseInt(dateParts[1], 10);
-          const day = parseInt(dateParts[2], 10);
-
-          if (!Number.isNaN(year) && !Number.isNaN(month) && !Number.isNaN(day)) {
-        const timeIsProvided = timeValue && timeValue.trim().length > 0;
-        let hours = NaN;
-        let minutes = NaN;
-
-        if (dueTimeInput && typeof dueTimeInput.valueAsNumber === 'number' && !Number.isNaN(dueTimeInput.valueAsNumber)) {
-          const timeMs = dueTimeInput.valueAsNumber;
-          hours = Math.floor(timeMs / 3600000);
-          minutes = Math.floor((timeMs % 3600000) / 60000);
-        } else if (timeIsProvided) {
-          const timeParts = timeValue.split(':');
-          if (timeParts.length >= 2) {
-            hours = parseInt(timeParts[0], 10);
-            minutes = parseInt(timeParts[1], 10);
-          }
-        }
-
-        if (timeIsProvided && !Number.isNaN(hours) && !Number.isNaN(minutes)) {
-          const localDateTime = new Date(year, month - 1, day, hours, minutes);
+      if (dateTimeValue) {
+        // datetime-local input returns format: "YYYY-MM-DDTHH:MM" or just date part
+        const localDateTime = new Date(dateTimeValue);
+        if (!isNaN(localDateTime.getTime())) {
           dueDate = localDateTime.toISOString();
-          console.log('Date input:', dateValue, 'Time input:', timeValue);
+          console.log('DateTime input:', dateTimeValue);
           console.log('Local DateTime:', localDateTime);
           console.log('UTC ISO String:', dueDate);
-        } else {
-          const dateOnly = new Date(year, month - 1, day);
-          dueDate = dateOnly.toISOString();
         }
-      }
-    }
       }
       
       if (!title) {
