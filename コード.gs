@@ -163,6 +163,25 @@ function checkCircularReference(folders, folderId, parentFolderId) {
   return false;
 }
 
+/**
+ * CSSカラーコードを検証する
+ * @param {string} color - 検証するカラーコード
+ * @return {string|null} 検証済みのカラーコード、無効な場合はnull
+ */
+function validateColorCode(color) {
+  if (!color || typeof color !== 'string') {
+    return null;
+  }
+  
+  // #RRGGBB形式（6桁の16進数）のみ許可
+  const colorRegex = /^#[0-9a-fA-F]{6}$/;
+  if (colorRegex.test(color.trim())) {
+    return color.trim();
+  }
+  
+  return null;
+}
+
 // ============================================================================
 // メイン関数
 // ============================================================================
@@ -194,12 +213,25 @@ function getUserInfo() {
 
 function getGmailData() {
   try {
-    const unreadThreads = GmailApp.search('is:unread in:inbox', 0, CONSTANTS.MAX_UNREAD_THREADS);
-    const unreadCount = unreadThreads.length;
+    // 未読スレッドを検索（最大500件まで取得可能）
+    // GmailApp.search(query, start, max) の形式
+    let unreadThreadsForCount = [];
+    try {
+      unreadThreadsForCount = GmailApp.search('is:unread in:inbox', 0, 500);
+    } catch (searchError) {
+      Logger.log('Error searching unread threads: ' + searchError.toString());
+      // 検索に失敗した場合は空配列を返す
+      unreadThreadsForCount = [];
+    }
+    
+    const unreadCount = unreadThreadsForCount.length;
+    
+    // 表示用に最新の未読スレッドを取得（最大50件）
+    const unreadThreads = unreadThreadsForCount.slice(0, CONSTANTS.MAX_UNREAD_THREADS);
     const latestEmails = [];
     let failedThreadsCount = 0;
 
-    if (unreadCount > 0) {
+    if (unreadThreads.length > 0) {
       const threadsToShow = unreadThreads.slice(0, CONSTANTS.MAX_UNREAD_THREADS);
 
       for (let i = 0; i < threadsToShow.length; i++) {
@@ -269,7 +301,7 @@ function getGmailData() {
     }
 
     if (failedThreadsCount > 0) {
-      Logger.log('Warning: Failed to process ' + failedThreadsCount + ' out of ' + unreadCount + ' threads');
+      Logger.log('Warning: Failed to process ' + failedThreadsCount + ' out of ' + unreadThreads.length + ' threads');
     }
 
     return createSuccessResponse({
@@ -282,7 +314,7 @@ function getGmailData() {
   } catch (error) {
     Logger.log('Error fetching Gmail data: ' + error.toString());
     Logger.log('Error stack: ' + (error.stack || 'N/A'));
-    return createErrorResponse('Gmailデータの取得に失敗しました', {
+    return createErrorResponse('Gmailデータの取得に失敗しました: ' + error.toString(), {
       unreadCount: 0,
       latestEmails: [],
       showingUnreadOnly: false
@@ -580,12 +612,25 @@ function getTodoTasks() {
         title: taskList.title
       });
       
-      const tasks = Tasks.Tasks.list(taskList.id, {
-        showCompleted: false,
-        maxResults: CONSTANTS.MAX_TASKS_PER_LIST
-      });
+      // ページネーション対応: nextPageTokenが無くなるまでループ
+      let pageToken = null;
+      let allTasksForList = [];
       
-      if (!tasks.items || tasks.items.length === 0) {
+      do {
+        const tasksResponse = Tasks.Tasks.list(taskList.id, {
+          showCompleted: false,
+          maxResults: CONSTANTS.MAX_TASKS_PER_LIST,
+          pageToken: pageToken
+        });
+        
+        if (tasksResponse.items && tasksResponse.items.length > 0) {
+          allTasksForList = allTasksForList.concat(tasksResponse.items);
+        }
+        
+        pageToken = tasksResponse.nextPageToken || null;
+      } while (pageToken);
+      
+      if (allTasksForList.length === 0) {
         continue;
       }
       
@@ -593,7 +638,7 @@ function getTodoTasks() {
       const parentTasks = [];
       const subtasksMap = {};
       
-      tasks.items.forEach(function(task) {
+      allTasksForList.forEach(function(task) {
         if (task.parent) {
           // サブタスク
           if (!subtasksMap[task.parent]) {
@@ -844,7 +889,7 @@ function getCalendarEvents(dateStr) {
           calendarName: calendar.getName(),
           calendarId: calendar.getId(),
           isAllDay: event.isAllDayEvent(),
-          canEdit: calendar.isOwnedByMe(),
+          canEdit: event.isOwnedByMe() || event.isCreator(),
           isTodo: false
         });
       });
@@ -858,13 +903,27 @@ function getCalendarEvents(dateStr) {
         
         for (let i = 0; i < taskLists.length; i++) {
           const taskList = taskLists[i];
-          const tasks = Tasks.Tasks.list(taskList.id, {
-            showCompleted: false,
-            maxResults: CONSTANTS.MAX_TASKS_FOR_CALENDAR
-          });
           
-          if (tasks.items) {
-            tasks.items.forEach(function(task) {
+          // ページネーション対応: nextPageTokenが無くなるまでループ
+          let pageToken = null;
+          let allTasksForList = [];
+          
+          do {
+            const tasksResponse = Tasks.Tasks.list(taskList.id, {
+              showCompleted: false,
+              maxResults: CONSTANTS.MAX_TASKS_FOR_CALENDAR,
+              pageToken: pageToken
+            });
+            
+            if (tasksResponse.items && tasksResponse.items.length > 0) {
+              allTasksForList = allTasksForList.concat(tasksResponse.items);
+            }
+            
+            pageToken = tasksResponse.nextPageToken || null;
+          } while (pageToken);
+          
+          if (allTasksForList.length > 0) {
+            allTasksForList.forEach(function(task) {
               if (task.due) {
                 const taskDueDate = new Date(task.due);
                 const taskDateOnly = new Date(taskDueDate.getFullYear(), taskDueDate.getMonth(), taskDueDate.getDate());
@@ -1041,13 +1100,29 @@ function getMonthEvents(year, month) {
       const events = calendar.getEvents(startOfMonth, endOfMonth);
       
       events.forEach(function(event) {
-        const eventDate = new Date(event.getStartTime());
-        const dateKey = formatDateKey(eventDate);
+        const startDate = new Date(event.getStartTime());
+        const endDate = new Date(event.getEndTime());
         
-        if (!eventDates[dateKey]) {
-          eventDates[dateKey] = 0;
+        // 開始日から終了日までループして各日付キーにイベントを登録
+        const currentDate = new Date(startDate);
+        currentDate.setHours(0, 0, 0, 0);
+        
+        const endDateOnly = new Date(endDate);
+        endDateOnly.setHours(0, 0, 0, 0);
+        
+        while (currentDate <= endDateOnly) {
+          // 月の範囲内かチェック
+          if (currentDate >= startOfMonth && currentDate <= endOfMonth) {
+            const dateKey = formatDateKey(currentDate);
+            if (!eventDates[dateKey]) {
+              eventDates[dateKey] = 0;
+            }
+            eventDates[dateKey]++;
+          }
+          
+          // 次の日に進む
+          currentDate.setDate(currentDate.getDate() + 1);
         }
-        eventDates[dateKey]++;
       });
     }
     
@@ -1057,13 +1132,27 @@ function getMonthEvents(year, month) {
       if (taskLists && taskLists.length > 0) {
         for (let i = 0; i < taskLists.length; i++) {
           const taskList = taskLists[i];
-          const tasks = Tasks.Tasks.list(taskList.id, {
-            showCompleted: false,
-            maxResults: CONSTANTS.MAX_TASKS_FOR_CALENDAR
-          });
           
-          if (tasks.items) {
-            tasks.items.forEach(function(task) {
+          // ページネーション対応: nextPageTokenが無くなるまでループ
+          let pageToken = null;
+          let allTasksForList = [];
+          
+          do {
+            const tasksResponse = Tasks.Tasks.list(taskList.id, {
+              showCompleted: false,
+              maxResults: CONSTANTS.MAX_TASKS_FOR_CALENDAR,
+              pageToken: pageToken
+            });
+            
+            if (tasksResponse.items && tasksResponse.items.length > 0) {
+              allTasksForList = allTasksForList.concat(tasksResponse.items);
+            }
+            
+            pageToken = tasksResponse.nextPageToken || null;
+          } while (pageToken);
+          
+          if (allTasksForList.length > 0) {
+            allTasksForList.forEach(function(task) {
               if (task.due) {
                 const taskDueDate = new Date(task.due);
                 const dateKey = formatDateKey(taskDueDate);
@@ -1298,10 +1387,16 @@ function saveUserFolder(name, color, parentFolderId) {
       folders = [];
     }
     
+    // カラーコードの検証
+    const validatedColor = validateColorCode(color);
+    if (color && !validatedColor) {
+      return createErrorResponse('無効なカラーコード形式です。カラーコードは#RRGGBB形式（例：#667eea）である必要があります');
+    }
+    
     const newFolder = {
       id: Utilities.getUuid(),
       name: name.trim(),
-      color: color || CONSTANTS.DEFAULT_FOLDER_COLOR,
+      color: validatedColor || CONSTANTS.DEFAULT_FOLDER_COLOR,
       parentFolderId: parentFolderId || null,
       createdAt: new Date().getTime()
     };
@@ -1355,8 +1450,14 @@ function updateUserFolder(folderId, name, color, parentFolderId) {
       }
     }
     
+    // カラーコードの検証
+    const validatedColor = validateColorCode(color);
+    if (color && !validatedColor) {
+      return createErrorResponse('無効なカラーコード形式です。カラーコードは#RRGGBB形式（例：#667eea）である必要があります');
+    }
+    
     folders[folderIndex].name = name.trim();
-    folders[folderIndex].color = color || CONSTANTS.DEFAULT_FOLDER_COLOR;
+    folders[folderIndex].color = validatedColor || CONSTANTS.DEFAULT_FOLDER_COLOR;
     folders[folderIndex].parentFolderId = parentFolderId || null;
     folders[folderIndex].updatedAt = new Date().getTime();
     

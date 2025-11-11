@@ -2251,6 +2251,8 @@
     let selectedColor = '#667eea';
     let allFolders = [];
     let allLinks = [];
+    let linksByFolderId = new Map(); // folderId -> links[] のマップ
+    let foldersByParentId = new Map(); // parentFolderId -> folders[] のマップ
     let collapsedFolders = {};
     let todayEventsData = [];
     let nextEventData = null;
@@ -2764,7 +2766,7 @@
               
               todoHTML += '<li class="todo-item">';
               todoHTML += '<div class="todo-main">';
-              todoHTML += '<div class="todo-content" onclick="editTodo(\'' + task.id + '\', \'' + task.listId + '\', \'' + escapeHtml(task.title).replace(/'/g, "\\'") + '\', \'' + (task.due || '') + '\', \'' + escapeHtml(task.notes || '').replace(/'/g, "\\'") + '\')">';
+              todoHTML += '<div class="todo-content" onclick="editTodo(\'' + task.id + '\', \'' + task.listId + '\', \'' + escapeJsString(task.title) + '\', \'' + (task.due || '') + '\', \'' + escapeJsString(task.notes || '') + '\')">';
               todoHTML += '<div class="todo-title">' + escapeHtml(task.title) + '</div>';
               todoHTML += '<div class="todo-meta">';
               todoHTML += '<span>' + escapeHtml(task.listName) + '</span>';
@@ -3004,8 +3006,8 @@
     }
 
     function renderFolderWithChildren(folder, level) {
-      const folderLinks = allLinks.filter(link => link.folderId === folder.id);
-      const childFolders = allFolders.filter(f => f.parentFolderId === folder.id);
+      const folderLinks = linksByFolderId.get(folder.id) || [];
+      const childFolders = foldersByParentId.get(folder.id) || [];
       const isCollapsed = collapsedFolders[folder.id] || false;
       const nestedClass = level > 0 ? ' nested' : '';
       
@@ -3013,12 +3015,12 @@
       html += '<div class="folder-container' + nestedClass + '">';
       html += '<div class="folder-header ' + (isCollapsed ? 'collapsed' : '') + '" data-folder-id="' + folder.id + '" onclick="toggleFolder(\'' + folder.id + '\')">';
       html += '<div class="folder-left">';
-      html += '<span class="material-icons folder-icon" style="color: ' + folder.color + ';">folder</span>';
+      html += '<span class="material-icons folder-icon" style="color: ' + escapeCssValue(folder.color) + ';">folder</span>';
       html += '<span class="folder-name">' + escapeHtml(folder.name) + '</span>';
       html += '<span class="folder-count">(' + folderLinks.length + ')</span>';
       html += '</div>';
       html += '<div class="folder-actions" onclick="event.stopPropagation();">';
-      html += '<button class="folder-action-btn edit" onclick="editFolder(\'' + folder.id + '\', \'' + escapeHtml(folder.name).replace(/'/g, "\\'") + '\', \'' + folder.color + '\', \'' + (folder.parentFolderId || '') + '\')" title="編集">';
+      html += '<button class="folder-action-btn edit" onclick="editFolder(\'' + escapeHtml(folder.id) + '\', \'' + escapeJsString(folder.name) + '\', \'' + escapeJsString(folder.color) + '\', \'' + escapeJsString(folder.parentFolderId || '') + '\')" title="編集">';
       html += '<span class="material-icons">edit</span>';
       html += '</button>';
       html += '<button class="folder-action-btn delete" onclick="deleteFolder(\'' + folder.id + '\')" title="削除">';
@@ -3062,10 +3064,10 @@
       html += '</a>';
       html += '</div>';
       html += '<div class="custom-link-actions">';
-      html += '<button class="link-action-btn edit" onclick="editLink(\'' + link.id + '\', \'' + escapeHtml(link.title).replace(/'/g, "\\'") + '\', \'' + escapeHtml(link.url).replace(/'/g, "\\'") + '\', \'' + link.icon + '\', \'' + (link.folderId || '') + '\')" title="編集">';
+      html += '<button class="link-action-btn edit" onclick="editLink(\'' + escapeHtml(link.id) + '\', \'' + escapeJsString(link.title) + '\', \'' + escapeJsString(link.url) + '\', \'' + escapeJsString(link.icon) + '\', \'' + escapeJsString(link.folderId || '') + '\')" title="編集">';
       html += '<span class="material-icons">edit</span>';
       html += '</button>';
-      html += '<button class="link-action-btn delete" onclick="deleteLink(\'' + link.id + '\')" title="削除">';
+      html += '<button class="link-action-btn delete" onclick="deleteLink(\'' + escapeHtml(link.id) + '\')" title="削除">';
       html += '<span class="material-icons">delete</span>';
       html += '</button>';
       html += '</div>';
@@ -3087,6 +3089,28 @@
           allFolders = result.folders || [];
           allLinks = result.links || [];
           
+          // パフォーマンス最適化: Mapを構築
+          linksByFolderId.clear();
+          foldersByParentId.clear();
+          
+          // リンクをフォルダIDでグループ化
+          allLinks.forEach(function(link) {
+            const folderId = link.folderId || null;
+            if (!linksByFolderId.has(folderId)) {
+              linksByFolderId.set(folderId, []);
+            }
+            linksByFolderId.get(folderId).push(link);
+          });
+          
+          // フォルダを親フォルダIDでグループ化
+          allFolders.forEach(function(folder) {
+            const parentId = folder.parentFolderId || null;
+            if (!foldersByParentId.has(parentId)) {
+              foldersByParentId.set(parentId, []);
+            }
+            foldersByParentId.get(parentId).push(folder);
+          });
+          
           allFolders.forEach(function(folder) {
             if (!(folder.id in collapsedFolders)) {
               collapsedFolders[folder.id] = true;
@@ -3102,13 +3126,13 @@
           
           let linksHTML = '';
           
-          const topLevelFolders = allFolders.filter(f => !f.parentFolderId);
+          const topLevelFolders = foldersByParentId.get(null) || [];
           
           topLevelFolders.forEach(function(folder) {
             linksHTML += renderFolderWithChildren(folder, 0);
           });
           
-          const unfoldered = allLinks.filter(link => !link.folderId);
+          const unfoldered = linksByFolderId.get(null) || [];
           if (unfoldered.length > 0) {
             linksHTML += '<div class="custom-links-list">';
             unfoldered.forEach(function(link) {
@@ -3149,6 +3173,28 @@
           allFolders = result.folders || [];
           allLinks = result.links || [];
           
+          // パフォーマンス最適化: Mapを構築
+          linksByFolderId.clear();
+          foldersByParentId.clear();
+          
+          // リンクをフォルダIDでグループ化
+          allLinks.forEach(function(link) {
+            const folderId = link.folderId || null;
+            if (!linksByFolderId.has(folderId)) {
+              linksByFolderId.set(folderId, []);
+            }
+            linksByFolderId.get(folderId).push(link);
+          });
+          
+          // フォルダを親フォルダIDでグループ化
+          allFolders.forEach(function(folder) {
+            const parentId = folder.parentFolderId || null;
+            if (!foldersByParentId.has(parentId)) {
+              foldersByParentId.set(parentId, []);
+            }
+            foldersByParentId.get(parentId).push(folder);
+          });
+          
           renderReorderContent();
         })
         .withFailureHandler(function(error) {
@@ -3165,7 +3211,7 @@
       
       let html = '';
       
-      const topLevelFolders = allFolders.filter(f => !f.parentFolderId);
+      const topLevelFolders = foldersByParentId.get(null) || [];
       if (topLevelFolders.length > 0) {
         html += '<div class="reorder-section">';
         html += '<div class="reorder-section-title">';
@@ -3177,7 +3223,7 @@
         topLevelFolders.forEach(function(folder, index) {
           html += renderReorderFolder(folder, index, topLevelFolders.length, null);
           
-          const childFolders = allFolders.filter(f => f.parentFolderId === folder.id);
+          const childFolders = foldersByParentId.get(folder.id) || [];
           childFolders.forEach(function(childFolder, childIndex) {
             html += renderReorderFolder(childFolder, childIndex, childFolders.length, folder.id, true);
           });
@@ -3193,7 +3239,7 @@
       html += 'リンクの並び替え';
       html += '</div>';
       
-      const unfoldered = allLinks.filter(link => !link.folderId);
+      const unfoldered = linksByFolderId.get(null) || [];
       if (unfoldered.length > 0) {
         html += '<div style="margin-bottom: 20px;">';
         html += '<div style="font-size: 13px; font-weight: 600; color: #9fa8da; margin-bottom: 8px; padding-left: 5px;">フォルダなし</div>';
@@ -3206,10 +3252,10 @@
       }
       
       allFolders.forEach(function(folder) {
-        const folderLinks = allLinks.filter(link => link.folderId === folder.id);
+        const folderLinks = linksByFolderId.get(folder.id) || [];
         if (folderLinks.length > 0) {
           html += '<div style="margin-bottom: 20px;">';
-          html += '<div style="font-size: 13px; font-weight: 600; color: ' + folder.color + '; margin-bottom: 8px; padding-left: 5px; display: flex; align-items: center; gap: 6px;">';
+          html += '<div style="font-size: 13px; font-weight: 600; color: ' + escapeCssValue(folder.color) + '; margin-bottom: 8px; padding-left: 5px; display: flex; align-items: center; gap: 6px;">';
           html += '<span class="material-icons" style="font-size: 18px;">folder</span>';
           html += escapeHtml(folder.name);
           html += '</div>';
@@ -3243,7 +3289,7 @@
             html += '<option value="' + folder.id + '"' + selected + '>' + escapeHtml(folder.name) + '</option>';
           });
           html += '</select>';
-          html += '<button class="folder-move-btn" onclick="moveLinkToFolderAction(\'' + link.id + '\')">移動</button>';
+          html += '<button class="folder-move-btn" onclick="moveLinkToFolderAction(\'' + escapeHtml(link.id) + '\')">移動</button>';
           html += '</div>';
         });
         
@@ -3257,11 +3303,11 @@
       const indent = isChild ? 'margin-left: 30px;' : '';
       let html = '<div class="reorder-item" style="' + indent + '">';
       html += '<div class="reorder-item-content">';
-      html += '<span class="material-icons reorder-item-icon" style="color: ' + folder.color + ';">folder</span>';
+      html += '<span class="material-icons reorder-item-icon" style="color: ' + escapeCssValue(folder.color) + ';">folder</span>';
       html += '<span class="reorder-item-text">' + escapeHtml(folder.name) + '</span>';
       
-      const childCount = allFolders.filter(f => f.parentFolderId === folder.id).length;
-      const linkCount = allLinks.filter(link => link.folderId === folder.id).length;
+      const childCount = (foldersByParentId.get(folder.id) || []).length;
+      const linkCount = (linksByFolderId.get(folder.id) || []).length;
       if (childCount > 0 || linkCount > 0) {
         html += '<span class="reorder-item-badge">';
         if (childCount > 0) html += childCount + '個のフォルダ ';
@@ -3318,19 +3364,19 @@
       const disabledDown = index === total - 1 ? ' disabled' : '';
       const disabledBottom = index === total - 1 ? ' disabled' : '';
       
-      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + link.id + '\', \'top\', \'' + (folderId || '') + '\')" title="最上部へ"' + disabledTop + '>';
+      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + escapeHtml(link.id) + '\', \'top\', \'' + (folderId || '') + '\')" title="最上部へ"' + disabledTop + '>';
       html += '<span class="material-icons">vertical_align_top</span>';
       html += '</button>';
       
-      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + link.id + '\', \'up\', \'' + (folderId || '') + '\')" title="上へ"' + disabledUp + '>';
+      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + escapeHtml(link.id) + '\', \'up\', \'' + (folderId || '') + '\')" title="上へ"' + disabledUp + '>';
       html += '<span class="material-icons">keyboard_arrow_up</span>';
       html += '</button>';
       
-      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + link.id + '\', \'down\', \'' + (folderId || '') + '\')" title="下へ"' + disabledDown + '>';
+      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + escapeHtml(link.id) + '\', \'down\', \'' + (folderId || '') + '\')" title="下へ"' + disabledDown + '>';
       html += '<span class="material-icons">keyboard_arrow_down</span>';
       html += '</button>';
       
-      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + link.id + '\', \'bottom\', \'' + (folderId || '') + '\')" title="最下部へ"' + disabledBottom + '>';
+      html += '<button class="reorder-btn" onclick="moveLinkAction(\'' + escapeHtml(link.id) + '\', \'bottom\', \'' + (folderId || '') + '\')" title="最下部へ"' + disabledBottom + '>';
       html += '<span class="material-icons">vertical_align_bottom</span>';
       html += '</button>';
       
@@ -3916,7 +3962,7 @@
               
               let clickHandler = '';
               if (event.isTodo) {
-                clickHandler = 'onclick="editTodoFromCalendar(\'' + event.taskId + '\', \'' + event.taskListId + '\', \'' + escapeHtml(event.title.replace('📋 ', '')).replace(/'/g, "\\'") + '\', \'' + (event.taskDue || '') + '\', \'' + escapeHtml(event.description || '').replace(/'/g, "\\'") + '\')"';
+                clickHandler = 'onclick="editTodoFromCalendar(\'' + event.taskId + '\', \'' + event.taskListId + '\', \'' + escapeJsString(event.title.replace('📋 ', '')) + '\', \'' + (event.taskDue || '') + '\', \'' + escapeJsString(event.description || '') + '\')"';
               } else if (event.canEdit) {
                 clickHandler = 'onclick="editEvent(\'' + event.id + '\')"';
               }
@@ -4424,6 +4470,19 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
+    }
+
+    /**
+     * JavaScript文字列リテラル用にエスケープする（シングルクォートとバックスラッシュのみ）
+     * HTMLエスケープは行わない（編集モーダルに渡す値は生の値が必要）
+     * @param {string} text - エスケープする文字列
+     * @return {string} エスケープ済みの文字列
+     */
+    function escapeJsString(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'");
     }
 
     window.addEventListener('beforeunload', function() {
